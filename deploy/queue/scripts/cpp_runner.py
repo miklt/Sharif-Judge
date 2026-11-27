@@ -326,8 +326,8 @@ def judge(source, problem, seconds=1, memory_kb=65536, output_bytes=1024*1024, d
             else:log.append(result['status'])
             if result['status']=='Runtime Error':log.append('Runtime Error')
             if result['status'] != 'OK':
-                with (ROOT/'reports/last-runtime-private.log').open('ab') as log:
-                    log.write(str(result['exit_code']).encode()+b'\n'+result['stderr']+b'\n')
+                with (ROOT/'reports/last-runtime-private.log').open('ab') as runtime_log:
+                    runtime_log.write(str(result['exit_code']).encode()+b'\n'+result['stderr']+b'\n')
             status=result['status']
             if status=='OK':
                 if checker:

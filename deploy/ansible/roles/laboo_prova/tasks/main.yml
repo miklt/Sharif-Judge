@@ -571,6 +571,15 @@
     name: apache2
     state: started
     enabled: true
+- name: Autoteste do C++ nativo (sandbox, correção e rede bloqueada)
+  ansible.builtin.command:
+    cmd: python3 selftest-cpp.py
+    chdir: '{{ laboo_release }}/deploy/queue/scripts'
+  environment:
+    LABOO_RUNTIME_ROOT: '{{ laboo_root }}/runtime'
+    LABOO_RUNNER_BACKEND: native
+  register: laboo_selftest
+  changed_when: false
 - name: Scripts da fila e do sandbox
   ansible.builtin.copy:
     src: '{{ laboo_release }}/deploy/queue/'
@@ -595,15 +604,6 @@
     name: laboo-queue
     state: started
     enabled: true
-- name: Autoteste do C++ nativo (sandbox, correção e rede bloqueada)
-  ansible.builtin.command:
-    cmd: python3 selftest-cpp.py
-    chdir: '{{ laboo_queue_dir }}/scripts'
-  environment:
-    LABOO_RUNTIME_ROOT: '{{ laboo_root }}/runtime'
-    LABOO_RUNNER_BACKEND: native
-  register: laboo_selftest
-  changed_when: false
 - name: Página de login responde
   ansible.builtin.uri:
     url: http://127.0.0.1:{{ laboo_http_port }}/{{ laboo_instance }}/login

@@ -9,6 +9,7 @@ import time
 from cpp_runner import ROOT, BACKEND, judge
 
 os.umask(0o077)
+(ROOT/'reports').mkdir(mode=0o700, exist_ok=True)
 base = ROOT/'selftest'
 shutil.rmtree(base, ignore_errors=True)
 problem = base/'problem'
@@ -33,6 +34,31 @@ for name, (code, expected) in cases.items():
     result = judge(source, problem, seconds=1, output_bytes=8192)
     report['cases'][name] = {'passed': result.get('pre_score') == expected,
                              'status': result['status'], 'seconds': round(time.monotonic()-started, 3)}
+# Registra a falha do primeiro caso e aceita o caso seguinte da mesma submissão.
+(problem/'in/input2.txt').write_text('3\n')
+(problem/'out/output2.txt').write_text('5\n')
+failures = {
+    'timeout_then_accept': ('for (;;) {}', 'Time Limit Exceeded'),
+    'runtime_error_then_accept': ('std::abort();', 'Runtime Error'),
+    'output_limit_then_accept': ("for (;;) std::putchar('x');", 'Output Size Limit Exceeded'),
+}
+for name, (action, expected_status) in failures.items():
+    source = base/(name+'.cpp')
+    source.write_text(
+        '#include <cstdio>\n#include <cstdlib>\n'
+        f"int main() {{ if (std::getchar() == '2') {{ {action} }} std::puts(\"5\"); }}\n"
+    )
+    started = time.monotonic()
+    result = judge(source, problem, seconds=0.5, output_bytes=8192)
+    statuses = [test['status'] for test in result['tests']]
+    report['cases'][name] = {
+        'passed': (result['status'] == 'SCORE' and result['pre_score'] == 5000
+                   and statuses == [expected_status, 'ACCEPT']
+                   and expected_status in result['log']),
+        'status': result['status'],
+        'tests': statuses,
+        'seconds': round(time.monotonic()-started, 3),
+    }
 # Professor injeta main.cpp + teste; aluno envia só a função (exercícios da aula).
 injected = base/'problem_inject'
 for child in ['in', 'out', 'inject']:
