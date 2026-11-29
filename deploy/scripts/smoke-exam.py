@@ -5,12 +5,13 @@ Executar como root NO servidor, antes da prova:
     python3 smoke-exam.py --instance aula --database judge_aula
 
 Cria um aluno, uma turma e um exercício temporários (id 32700), passa pelo
-HTTP Basic com um usuário temporário, envia uma solução pela interface e
-espera a nota 10000 da fila. Tudo o que foi criado é removido no final,
+HTTP Basic com um usuário temporário, verifica a recusa de nome longo e
+espera a nota 10000 para um envio no limite. Tudo o que foi criado é removido no final,
 inclusive em caso de falha. Não lê nem altera dados de alunos reais.
 """
 import argparse
 import http.client
+import io
 import json
 import re
 import secrets
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 ASSIGNMENT = 32700  # shj_assignments.id é smallint
@@ -72,6 +74,19 @@ def token(body):
     m = re.search(rb'name="([^"]*csrf[^"]*)" value="([^"]+)"', body)
     assert m, 'Token CSRF ausente na página.'
     return m[1].decode(), m[2].decode()
+
+
+def upload(browser, filename, content_type, source):
+    status, body = browser.request(f'problems/{ASSIGNMENT}/1')
+    assert status == 200, ('problema', status)
+    name, value = token(body)
+    boundary = 'LABOOsmoke' + secrets.token_hex(8)
+    parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+             for k, v in [('problem', '1'), ('language', 'C++'), (name, value)]]
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="userfile"; filename="{filename}"\r\n'
+                 f'Content-Type: {content_type}\r\n\r\n'.encode() + source + b'\r\n')
+    parts.append(f'--{boundary}--\r\n'.encode())
+    return browser.request('problems/form_validation', b''.join(parts), 'multipart/form-data; boundary=' + boundary)
 
 
 def cleanup(root):
@@ -138,17 +153,19 @@ try:
     name, value = token(body)
     status, body = browser.request('login', urllib.parse.urlencode({'username': USERNAME, 'password': password, name: value}))
     assert status in (302, 303), ('login POST', status)
-    status, body = browser.request(f'problems/{ASSIGNMENT}/1')
-    assert status == 200, ('problema', status)
-    name, value = token(body)
-    boundary = 'LABOOsmoke' + secrets.token_hex(8)
     source = b'#include <iostream>\nint main(){int a,b;std::cin>>a>>b;std::cout<<a+b<<"\\n";}\n'
-    parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
-             for k, v in [('problem', '1'), ('language', 'C++'), (name, value)]]
-    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="userfile"; filename="main.cpp"\r\n'
-                 'Content-Type: text/x-c++src\r\n\r\n'.encode() + source + b'\r\n')
-    parts.append(f'--{boundary}--\r\n'.encode())
-    status, body = browser.request('problems/form_validation', b''.join(parts), 'multipart/form-data; boundary=' + boundary)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as zipped:
+        zipped.writestr('main.cpp', source)
+    status, body = upload(browser, 'a' * 31 + '.zip', 'application/zip', archive.getvalue())
+    assert status == 400 and b'30 caracteres antes da extens' in body, ('nome longo', status)
+    for table in ('shj_queue', 'shj_submissions'):
+        assert sql(f'SELECT count(*) FROM {table} WHERE assignment = {ASSIGNMENT}') == '0'
+    assert sql(f'SELECT total_submits FROM shj_assignments WHERE id = {ASSIGNMENT}') == '0'
+    assert not (problem / USERNAME).exists()
+    report['long_filename_rejected'] = True
+
+    status, body = upload(browser, 'a' * 30 + '.cpp', 'text/x-c++src', source)
     assert status in (302, 303), ('envio', status)
     submitted = time.monotonic()
     while True:
@@ -160,6 +177,8 @@ try:
         time.sleep(0.3)
     report.update({'result': state, 'queue_seconds': round(time.monotonic() - submitted, 2)})
     assert state == 'SCORE|10000', state
+    assert sql(f'SELECT count(*) FROM shj_submissions WHERE assignment = {ASSIGNMENT} '
+               'AND char_length(main_file_name) = 30 AND char_length(file_name) <= 30') == '1'
     report['passed'] = True
 finally:
     cleanup(root)

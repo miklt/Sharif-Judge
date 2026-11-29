@@ -8,7 +8,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Problems extends CI_Controller
 {
-
+	private const MAX_FILENAME_LENGTH = 30;
 	private $all_assignments;
 	private $data; //data sent to view
 	private $assignment_root;
@@ -332,6 +332,9 @@ class Problems extends CI_Controller
 		$this->filetype = $this->_language_to_type(strtolower(trim($this->input->post('language'))));
 		$this->ext = substr(strrchr($_FILES['userfile']['name'],'.'),1); // uploaded file extension
 		$this->file_name = basename($_FILES['userfile']['name'], ".{$this->ext}"); // uploaded file name without extension
+		if (strlen($this->file_name) > self::MAX_FILENAME_LENGTH)
+			show_error('O nome do arquivo deve ter no máximo '.self::MAX_FILENAME_LENGTH.' caracteres antes da extensão. Renomeie o arquivo e envie novamente.', 400, 'Nome de arquivo muito longo');
+
 		if ( $this->queue_model->in_queue($this->user->username,$this->user->selected_assignment['id'], $this->problem['id']) )
 			show_error('You have already submitted for this problem. Your last submission is still in queue.');
 		if ($this->user->level==0 && !$this->user->selected_assignment['open'])
@@ -363,8 +366,8 @@ class Problems extends CI_Controller
 		$config['upload_path'] = $user_dir;
 		$config['allowed_types'] = '*';
 		$config['max_size']	= $this->settings_model->get_setting('file_size_limit');
-		$config['file_name'] = $this->file_name."-".($this->user->selected_assignment['total_submits']+1).".".$this->ext;
-		$config['max_file_name'] = 20;
+		// O nome de armazenamento tem 28 caracteres e deixa dois para o sufixo de colisão do CI.
+		$config['file_name'] = bin2hex(random_bytes(14)).'.'.$this->ext;
 		$config['remove_spaces'] = TRUE;
 		$this->upload->initialize($config);
 
@@ -387,7 +390,8 @@ class Problems extends CI_Controller
 			);
 			if ($this->problem['is_upload_only'] == 0)
 			{
-				$this->queue_model->add_to_queue($submit_info);
+				if ( ! $this->queue_model->add_to_queue($submit_info))
+					show_error('Não foi possível colocar a submissão na fila. Tente novamente.', 500);
 				process_the_queue();
 			}
 			else

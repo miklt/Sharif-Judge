@@ -56,21 +56,28 @@ class Queue_model extends CI_Model
 	// ------------------------------------------------------------------------
 
 
-	public function add_to_queue($submit_info)
+	public function add_to_queue($submit_info): bool
 	{
-
 		$submit_info['is_final'] = 0;
 		$submit_info['status'] = 'PENDING';
-
-		$this->db->insert('submissions', $submit_info);
-
-		$this->db->insert('queue', array(
+		$queue_item = array(
 			'submit_id' => $submit_info['submit_id'],
 			'username' => $submit_info['username'],
 			'assignment' => $submit_info['assignment'],
 			'problem' => $submit_info['problem'],
 			'type' => 'judge'
-		));
+		);
+
+		if ( ! $this->db->trans_begin())
+			return FALSE;
+
+		if ( ! $this->db->insert('submissions', $submit_info) || ! $this->db->insert('queue', $queue_item))
+		{
+			$this->db->trans_rollback();
+			return FALSE;
+		}
+
+		return $this->db->trans_commit();
 	}
 
 
