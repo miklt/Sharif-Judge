@@ -443,6 +443,26 @@
       loop:
         - database.dump
         - files.tar.gz
+- name: Diretório de modelos de teste unitário do LABOO
+  ansible.builtin.file:
+    path: '{{ laboo_data }}/assignments/unittest'
+    state: directory
+    owner: laboo-web
+    group: laboo-web
+    mode: '0700'
+- name: Instalar os quatro modelos de teste unitário ausentes
+  ansible.builtin.copy:
+    src: '{{ laboo_repo }}/assignments/unittest/{{ item }}'
+    dest: '{{ laboo_data }}/assignments/unittest/{{ item }}'
+    owner: laboo-web
+    group: laboo-web
+    mode: '0640'
+    force: false
+  loop:
+    - Test.h
+    - Test.cpp
+    - main.cpp
+    - tester.cpp
 - name: Banco no fuso de São Paulo (como no LABOO; now() coerente com o PHP)
   ansible.builtin.command:
     cmd: runuser -u postgres -- psql -X -q -p {{ laboo_pg_port }} -v ON_ERROR_STOP=1
